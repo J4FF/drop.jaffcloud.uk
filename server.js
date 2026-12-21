@@ -47,6 +47,7 @@ const UPLOAD_PARALLEL = Math.min(Math.max(Number.parseInt(process.env.DROP_UPLOA
 const TRUSTED_PROXIES = new Set(csvValues(process.env.DROP_TRUSTED_PROXIES || ''));
 const UPLOAD_BASE_URL = normalizeBaseUrl(process.env.DROP_UPLOAD_BASE_URL || '');
 const PUBLIC_ORIGIN = normalizeOrigin(process.env.DROP_PUBLIC_ORIGIN || '');
+const UPLOAD_ORIGINS = uploadOrigins(process.env.DROP_UPLOAD_PORTS || '');
 const COOKIE_DOMAIN = cleanCookieDomain(process.env.DROP_COOKIE_DOMAIN || '');
 const CORS_ORIGINS = new Set([
   PUBLIC_ORIGIN,
@@ -60,7 +61,7 @@ const PAGE_CSP = [
   "img-src 'self' data:",
   "media-src 'self'",
   "frame-src 'self'",
-  `connect-src 'self' ${UPLOAD_BASE_URL}`.trim(),
+  ['connect-src', "'self'", UPLOAD_BASE_URL, ...UPLOAD_ORIGINS].filter(Boolean).join(' '),
   "form-action 'self'",
   "base-uri 'none'",
   "frame-ancestors 'none'"
@@ -359,6 +360,7 @@ async function handle(req, res) {
   if (isRead && pathname === '/api/config') {
     return sendJson(res, 200, {
       uploadBaseUrl: UPLOAD_BASE_URL,
+      uploadOrigins: UPLOAD_ORIGINS,
       directDownloadOrigin: activeDirectDownloadOrigin(),
       uploadParallel: UPLOAD_PARALLEL,
       publicMaxFileBytes: PUBLIC_MAX_FILE_BYTES,
@@ -2279,6 +2281,20 @@ function normalizeOrigin(value) {
   } catch {
     return '';
   }
+}
+
+// The same service on further ports. Browsers send everything for one origin
+// through a single HTTP/2 or HTTP/3 connection, another port gets its own.
+function uploadOrigins(ports) {
+  if (!PUBLIC_ORIGIN) return [];
+  const origins = csvValues(ports)
+    .filter((port) => /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) < 65536)
+    .map((port) => {
+      const url = new URL(PUBLIC_ORIGIN);
+      url.port = port;
+      return url.origin;
+    });
+  return Array.from(new Set(origins)).filter((origin) => origin !== PUBLIC_ORIGIN);
 }
 
 function cleanCookieDomain(value) {

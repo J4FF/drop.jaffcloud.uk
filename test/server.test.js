@@ -412,6 +412,30 @@ describe('accounts and requests', () => {
     assert.equal(outdated.headers['cache-control'], 'no-store');
   });
 
+  test('uploads may use further ports of the same host', async () => {
+    const own = await startApp({ DROP_PUBLIC_ORIGIN: 'https://drop.example', DROP_UPLOAD_PORTS: '2053, 8443,443,abc,99999,2053' });
+    try {
+      const client = own.client();
+      const origins = ['https://drop.example:2053', 'https://drop.example:8443'];
+      assert.deepEqual(JSON.parse((await client.get('/api/config')).buffer).uploadOrigins, origins);
+      const csp = (await client.get('/upload')).headers['content-security-policy'];
+      assert.match(csp, /connect-src 'self' https:\/\/drop\.example:2053 https:\/\/drop\.example:8443;/);
+
+      const send = (method, origin) => client.request(method, '/api/public/uploads', {
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-site', 'Content-Type': 'application/json' },
+        body: method === 'POST' ? JSON.stringify({ name: 'a.bin', size: 5, chunkSize: 5 }) : undefined
+      });
+      const preflight = await send('OPTIONS', 'https://drop.example');
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers['access-control-allow-origin'], 'https://drop.example');
+      assert.equal((await send('POST', 'https://drop.example')).status, 201);
+      assert.equal((await send('OPTIONS', 'https://other.example')).status, 403);
+      assert.equal((await send('POST', 'https://other.example')).status, 403);
+    } finally {
+      await own.stop();
+    }
+  });
+
   test('changing the password signs out everyone else', async () => {
     const own = await startApp();
     const [first, second] = [await own.client().login(), await own.client().login()];

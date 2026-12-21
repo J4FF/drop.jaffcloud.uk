@@ -48,8 +48,9 @@ npm start
 | `DROP_FILE_DIR` | Directory for stored files | `./storage/files` |
 | `DROP_PUBLIC_ORIGIN` | Public URL of the service | |
 | `DROP_UPLOAD_BASE_URL` | Direct upload origin (bypass Cloudflare) | |
+| `DROP_UPLOAD_PORTS` | Further HTTPS ports under which `DROP_PUBLIC_ORIGIN` is reachable, comma separated. Browsers open one more connection per port, which speeds up uploads. Cloudflare (also with a tunnel) offers `2053,2083,2087,2096,8443` without any setup | |
 | `DROP_CORS_ORIGINS` | Extra origins that may call the API, comma separated. The page origin has to be listed here or in `DROP_PUBLIC_ORIGIN` when `DROP_UPLOAD_BASE_URL` is used | |
-| `DROP_UPLOAD_PARALLEL` | Parallel upload connections per visitor (1-16, at most 5 are used over HTTP/1.1) | `6` |
+| `DROP_UPLOAD_PARALLEL` | Parallel upload connections per visitor (1-16, at most 5 are used over HTTP/1.1; `DROP_UPLOAD_PORTS` raises this to at least one per port) | `6` |
 | `DROP_PUBLIC_MAX_FILE` | Largest public upload, for example `20G` | unlimited |
 | `DROP_PUBLIC_QUOTA` | Total storage for public uploads, for example `200G` | unlimited |
 | `DROP_MIN_FREE` | Uploads are refused when less than this would stay free on the disk | `1G` |

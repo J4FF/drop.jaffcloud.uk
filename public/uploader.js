@@ -1,7 +1,8 @@
 // Upload engine shared by the public page and the admin dashboard.
 //
 // - Small files go up in a single request, several of them side by side.
-// - Large files are split into chunks that share a pool of parallel connections.
+// - Large files are split into chunks that go up in parallel, spread over several
+//   connections (lanes), because a single one is often slower than the line.
 // - Failed requests are retried, and interrupted uploads continue where they
 //   stopped, even after the page was reloaded and the same file is added again.
 import { escapeHtml, formatBytes, formatDuration } from './common.js';
@@ -13,6 +14,13 @@ const SINGLE_REQUEST_LIMIT = 4 * MIB;
 const MAX_CHUNK_SIZE = 90 * MIB;
 const TARGET_MAX_CHUNKS = 10000;
 const MAX_ATTEMPTS = 8;
+const MAX_PARALLEL = 16;
+const LANE_CHECK_TIMEOUT_MS = 5000;
+const LANE_RETRY_MS = 30 * 1000;
+const LANE_MAX_FAILURES = 4;
+// When a whole chunk takes less than this, its connection idles too often between
+// two chunks, so every connection gets two at a time.
+const FAST_CHUNK_MS = 3000;
 const STALL_TIMEOUT_MS = 120 * 1000;
 const SPEED_WINDOW_MS = 6000;
 const VISIBLE_ROWS = 40;
@@ -61,6 +69,13 @@ class Slots {
     this.fill();
   }
 
+  grow(max) {
+    // Without recent problems the new room is used at once, otherwise step by step.
+    if (this.limit === this.max) this.limit = Math.max(this.limit, max);
+    this.max = Math.max(this.max, max);
+    this.fill();
+  }
+
   fill() {
     while (this.active < this.limit && this.waiting.length) {
       let first = 0;
@@ -104,6 +119,7 @@ export class Uploader {
     this.baseUrl = '';
     this.maxFileBytes = 0;
     this.slots = new Slots(4);
+    this.lanes = [createLane('')];
 
     this.list.innerHTML = `
       <div class="upload-summary">
@@ -140,6 +156,46 @@ export class Uploader {
     const wanted = Number(config.uploadParallel) || 6;
     this.slots.max = multiplexed ? wanted : Math.min(wanted, 5);
     this.slots.limit = this.slots.max;
+    // Each origin is the same server on another port and gets its own connection.
+    const origins = this.baseUrl ? [] : (config.uploadOrigins || []).map(otherOrigin).filter(Boolean);
+    this.lanes = [createLane(this.baseUrl), ...origins.map(createLane)];
+    this.lanes[0].ready = true;
+    for (const lane of this.lanes.slice(1)) this.checkLane(lane);
+  }
+
+  // Some networks block unusual ports, so a lane is only used once it has answered.
+  async checkLane(lane) {
+    lane.checkAt = Infinity;
+    try {
+      const response = await fetch(`${lane.origin}/api/health`, {
+        cache: 'no-store',
+        // Browsers keep requests with and without cookies on separate connections.
+        credentials: 'include',
+        signal: AbortSignal.timeout(LANE_CHECK_TIMEOUT_MS)
+      });
+      if (!response.ok) throw new Error('Not available.');
+      lane.ready = true;
+      const ready = this.lanes.filter((entry) => entry.ready).length;
+      if (ready > this.slots.max) this.slots.grow(ready);
+    } catch {
+      this.closeLane(lane);
+    }
+  }
+
+  closeLane(lane) {
+    // All requests on a broken connection fail together and count once.
+    if (lane.ready || lane.checkAt === Infinity) lane.failures += 1;
+    lane.ready = false;
+    lane.checkAt = lane.failures < LANE_MAX_FAILURES ? Date.now() + LANE_RETRY_MS : Infinity;
+  }
+
+  pickLane() {
+    let best = this.lanes[0];
+    for (const lane of this.lanes) {
+      if (lane.ready && lane.active < best.active) best = lane;
+      if (!lane.ready && lane.checkAt <= Date.now()) this.checkLane(lane);
+    }
+    return best;
   }
 
   add(entries) {
@@ -301,8 +357,8 @@ export class Uploader {
         }
       }
     };
-    // Two more than the pool holds, so the next chunk of this file is always waiting.
-    const workers = Math.min(missing.length, this.slots.max + 2);
+    // Two more than the pool can ever hold, so the next chunk of this file is always waiting.
+    const workers = Math.min(missing.length, MAX_PARALLEL + 2);
     await Promise.all(Array.from({ length: workers }, worker));
     if (failure) throw failure;
   }
@@ -319,10 +375,13 @@ export class Uploader {
     const { signal } = item.controller;
     for (let attempt = 1; ; attempt += 1) {
       await this.slots.acquire(item.order);
+      const lane = progressKey === undefined ? this.lanes[0] : this.pickLane();
+      const startedAt = performance.now();
+      lane.active += 1;
       try {
         const response = await sendRequest({
           method,
-          url: `${this.baseUrl}${this.basePath}${path}`,
+          url: `${lane.origin}${this.basePath}${path}`,
           headers: json ? { ...headers, 'Content-Type': 'application/json' } : headers,
           body: json ? JSON.stringify(json) : body,
           signal,
@@ -332,15 +391,27 @@ export class Uploader {
           }
         });
         this.slots.succeeded();
+        lane.failures = 0;
+        if (this.lanes.length > 1 && body?.size >= MIB && performance.now() - startedAt < FAST_CHUNK_MS) {
+          this.slots.grow(Math.min(this.lanes.filter((entry) => entry.ready).length * 2, MAX_PARALLEL));
+        }
         item.note = '';
         return response;
       } catch (error) {
-        if (signal.aborted || !error.retryable || attempt >= MAX_ATTEMPTS) throw error;
+        if (signal.aborted) throw error;
+        if (lane !== this.lanes[0] && !error.status) {
+          // Only this extra connection is broken: send the piece again over another one.
+          this.closeLane(lane);
+          attempt -= 1;
+          continue;
+        }
+        if (!error.retryable || attempt >= MAX_ATTEMPTS) throw error;
         this.slots.failed();
         item.note = 'Connection problem, retrying';
         item.wait = Math.max(error.retryAfter * 1000, Math.min(1000 * 2 ** (attempt - 1), 20000) * (0.75 + Math.random() / 2));
       } finally {
         item.inFlight.delete(progressKey);
+        lane.active -= 1;
         this.slots.release();
       }
       await untilOnline(signal);
@@ -608,6 +679,10 @@ function loadedBytes(item) {
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
+}
+
+function createLane(origin) {
+  return { origin, ready: false, active: 0, failures: 0, checkAt: Infinity };
 }
 
 function otherOrigin(value) {
