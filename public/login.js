@@ -18,7 +18,9 @@ form.addEventListener('submit', async (event) => {
     });
 
     if (!response.ok) {
-      error.textContent = 'Invalid password.';
+      error.textContent = response.status === 429
+        ? 'Too many attempts. Try again in a few minutes.'
+        : 'Invalid password.';
       password.select();
       return;
     }
