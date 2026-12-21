@@ -382,8 +382,9 @@ async function handle(req, res) {
     return servePublicFile(req, res, isAdmin(req) ? 'admin.html' : 'login.html');
   }
 
-  if (isRead && pathname.startsWith('/assets/')) {
-    return servePublicFile(req, res, pathname.slice('/assets/'.length));
+  const asset = isRead && /^\/assets\/(?:([0-9a-f]{12})\/)?(.+)$/.exec(pathname);
+  if (asset) {
+    return servePublicFile(req, res, asset[2], asset[1]);
   }
 
   if (pathname === '/api/login' && req.method === 'POST') {
@@ -1638,7 +1639,7 @@ function parseRange(header, total) {
   };
 }
 
-async function servePublicFile(req, res, relativePath) {
+async function servePublicFile(req, res, relativePath, version = '') {
   const safeRelative = relativePath.replace(/^\/+/, '');
   const absolutePath = path.resolve(PUBLIC_DIR, safeRelative);
   if (!absolutePath.startsWith(`${PUBLIC_DIR}${path.sep}`)) {
@@ -1657,17 +1658,23 @@ async function servePublicFile(req, res, relativePath) {
   }
 
   const extension = path.extname(absolutePath).toLowerCase();
-  const isPage = extension === '.html';
+  if (extension === '.html') {
+    const page = (await fsp.readFile(absolutePath, 'utf8')).replaceAll('"/assets/', `"/assets/${await assetVersion()}/`);
+    res.writeHead(200, {
+      'Cache-Control': 'no-store',
+      'Content-Length': Buffer.byteLength(page),
+      'Content-Security-Policy': PAGE_CSP,
+      'Content-Type': MIME_TYPES[extension]
+    });
+    return res.end(page);
+  }
+
   const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
-  // Assets are revalidated on every load (cheap 304), so a deploy never leaves
-  // browsers or Cloudflare with a mix of old and new scripts.
   const headers = {
-    'Cache-Control': isPage ? 'no-store' : 'no-cache',
+    // An outdated version gets the current file, which must not be kept under the old address.
+    'Cache-Control': version && version === await assetVersion() ? 'public, max-age=31536000, immutable' : 'no-store',
     'ETag': etag
   };
-  if (isPage) {
-    headers['Content-Security-Policy'] = PAGE_CSP;
-  }
   if (matchesEtag(req, etag)) {
     res.writeHead(304, headers);
     return res.end();
@@ -1682,6 +1689,18 @@ async function servePublicFile(req, res, relativePath) {
     return res.end();
   }
   await pipeline(fs.createReadStream(absolutePath), res);
+}
+
+// Part of every asset address, including the relative imports between scripts.
+// Any changed file gives all of them a new address, so browsers and Cloudflare
+// can keep files for good and still never mix old and new scripts.
+async function assetVersion() {
+  const names = (await fsp.readdir(PUBLIC_DIR)).sort();
+  const stats = await Promise.all(names.map((name) => fsp.stat(path.join(PUBLIC_DIR, name))));
+  return crypto.createHash('sha256')
+    .update(names.map((name, index) => `${name}:${stats[index].size}:${stats[index].mtimeMs}`).join('|'))
+    .digest('hex')
+    .slice(0, 12);
 }
 
 function matchesEtag(req, etag) {

@@ -393,6 +393,25 @@ describe('accounts and requests', () => {
     assert.equal((await client.get('/assets/..%2f..%2fserver.js')).status, 404);
   });
 
+  test('scripts and styles have versioned addresses', async () => {
+    const client = app.client();
+    const page = (await client.get('/upload')).buffer.toString();
+    const [script, version] = /\/assets\/([0-9a-f]{12})\/public-upload\.js/.exec(page);
+    assert.doesNotMatch(page, /"\/assets\/(?![0-9a-f]{12}\/)/, 'every asset is versioned');
+
+    const response = await client.get(script);
+    assert.match(response.headers['cache-control'], /immutable/);
+    const imports = Array.from(response.buffer.toString().matchAll(/from '(\.\/[^']+)'/g), ([, target]) => new URL(target, `http://x${script}`).pathname);
+    assert.ok(imports.length >= 2);
+    for (const target of imports) {
+      assert.ok(target.startsWith(`/assets/${version}/`));
+      assert.equal((await client.get(target)).status, 200);
+    }
+    const outdated = await client.get('/assets/000000000000/common.js');
+    assert.equal(outdated.status, 200);
+    assert.equal(outdated.headers['cache-control'], 'no-store');
+  });
+
   test('changing the password signs out everyone else', async () => {
     const own = await startApp();
     const [first, second] = [await own.client().login(), await own.client().login()];
