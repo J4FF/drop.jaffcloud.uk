@@ -6,7 +6,8 @@
   "description": "Fast self-hosted file sharing service for drop.jaffcloud.uk",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js"
+    "check": "node --check server.js",
+    "test": "node --test test/server.test.js"
   },
   "engines": {
     "node": ">=20"

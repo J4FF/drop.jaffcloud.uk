@@ -4,7 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>JaffDrop</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=11">
+    <meta name="theme-color" content="#0a0a0a">
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/styles.css?v=13">
   </head>
   <body>
     <main class="public-shell">
@@ -21,7 +23,7 @@
       <section id="public-drop-zone" class="drop-zone public-drop-zone">
         <div>
           <strong>Drop files</strong>
-          <span>Files from this page expire after 7 days.</span>
+          <span>Drop files anywhere, paste a screenshot, or choose files/folders. Uploads are deleted after 7 days at the latest.</span>
           <p id="public-upload-error" class="error" role="alert"></p>
         </div>
         <div class="button-row">
@@ -32,10 +34,33 @@
         <input id="public-folder-input" class="file-input" type="file" webkitdirectory multiple tabindex="-1" aria-hidden="true">
       </section>
 
+      <details class="options">
+        <summary>Options for the next upload</summary>
+        <form id="public-options" class="options-form">
+          <label class="field">
+            <span>Delete after</span>
+            <select name="expiresInSeconds">
+              <option value="3600">1 hour</option>
+              <option value="86400">1 day</option>
+              <option value="259200">3 days</option>
+              <option value="604800" selected>7 days</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Download limit</span>
+            <input name="maxDownloads" type="number" min="1" step="1" placeholder="Unlimited">
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input name="password" type="password" autocomplete="new-password" maxlength="1024" placeholder="None">
+          </label>
+        </form>
+      </details>
+
       <section id="public-uploads" class="upload-list" hidden></section>
       <section id="public-results" class="public-results" hidden></section>
     </main>
 
-    <script src="/assets/public-upload.js?v=11" type="module"></script>
+    <script src="/assets/public-upload.js?v=13" type="module"></script>
   </body>
 </html>

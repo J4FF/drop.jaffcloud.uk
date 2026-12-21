@@ -4,7 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>JaffDrop Admin</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=12">
+    <meta name="theme-color" content="#0a0a0a">
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/styles.css?v=13">
   </head>
   <body>
     <main id="app" class="app-shell">
@@ -23,6 +25,7 @@
       <section class="stats-grid" aria-label="Storage stats">
         <div class="stat"><span>Files</span><strong id="stat-files">0</strong></div>
         <div class="stat"><span>Stored</span><strong id="stat-stored">0 B</strong></div>
+        <div class="stat"><span>Free</span><strong id="stat-free">-</strong></div>
         <div class="stat"><span>Shares</span><strong id="stat-shares">0</strong></div>
         <div class="stat"><span>Downloads</span><strong id="stat-downloads">0</strong></div>
       </section>
@@ -30,7 +33,7 @@
       <section id="drop-zone" class="drop-zone">
         <div>
           <strong>Upload</strong>
-          <span>Drop files here or choose files/folders.</span>
+          <span>Drop files anywhere, paste a screenshot, or choose files/folders.</span>
           <p id="upload-error" class="error" role="alert"></p>
         </div>
         <div class="button-row">
@@ -93,24 +96,25 @@
     <dialog id="share-dialog">
       <form method="dialog" class="dialog-head">
         <h2>Share</h2>
-        <button class="ghost icon-button" value="cancel" aria-label="Close">x</button>
+        <button class="ghost icon-button" value="cancel" aria-label="Close">&times;</button>
       </form>
       <div id="share-content"></div>
     </dialog>
 
     <dialog id="settings-dialog">
       <form method="dialog" class="dialog-head">
-        <h2>Download routing</h2>
-        <button class="ghost icon-button" value="cancel" aria-label="Close">x</button>
+        <h2>Settings</h2>
+        <button class="ghost icon-button" value="cancel" aria-label="Close">&times;</button>
       </form>
       <form id="settings-form" class="settings-form">
+        <h3>Download routing</h3>
         <label class="toggle-field">
           <input id="direct-download-enabled" name="directDownloadsEnabled" type="checkbox">
           <span>Direct downloads</span>
         </label>
         <label class="field">
           <span>Server address</span>
-          <input id="direct-download-address" name="directDownloadAddress" type="text" placeholder="185.223.30.125" autocomplete="off" spellcheck="false">
+          <input id="direct-download-address" name="directDownloadAddress" type="text" placeholder="203.0.113.10" autocomplete="off" spellcheck="false">
         </label>
         <div class="detail-row settings-route">
           <span>Active route</span>
@@ -121,8 +125,25 @@
           <button class="primary" type="submit">Save</button>
         </div>
       </form>
+      <form id="password-form" class="settings-form settings-section">
+        <h3>Admin password</h3>
+        <label class="field">
+          <span>Current password</span>
+          <input name="currentPassword" type="password" autocomplete="current-password" required>
+        </label>
+        <label class="field">
+          <span>New password (at least 10 characters)</span>
+          <input name="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="1024" required>
+        </label>
+        <p id="password-error" class="error" role="alert"></p>
+        <div class="settings-actions">
+          <button class="secondary" type="submit">Change password</button>
+        </div>
+      </form>
     </dialog>
 
-    <script src="/assets/admin.js?v=12" type="module"></script>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <script src="/assets/admin.js?v=13" type="module"></script>
   </body>
 </html>

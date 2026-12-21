@@ -7,11 +7,12 @@ Fast, lightweight, and self-hosted file sharing service. Powers `drop.jaffcloud.
 ## 🚀 Highlights
 
 - **Performance-First**: Zero dependencies, built with native Node.js modules for maximum speed and a minimal footprint.
-- **Large File Support**: Resumable chunked uploads (8 MiB chunks) handle files of virtually any size.
-- **Automatic Expiry**: Public uploads automatically expire after 7 days to keep your storage clean.
+- **Fast Uploads**: Large files are sent in 4-90 MiB chunks over several parallel connections, small files in a single request. The checksum is calculated while the upload is running.
+- **Resumable**: Failed chunks are retried automatically. After a reload or crash, add the same file again and it continues where it stopped (up to 47 hours).
+- **Automatic Expiry**: Public uploads expire after 7 days at the latest. Uploaders can choose a shorter time, a password and a download limit, and can delete their own uploads.
 - **Secure Sharing**:
     - Optional password protection for every share.
-    - Set download limits and expiry timestamps.
+    - Set download limits and expiry timestamps. Links with a download limit have no preview, because the preview would deliver the whole file.
     - Admin dashboard for full control.
 - **Rich Previews**: Native support for viewing images, videos, audio, PDFs, and syntax-highlighted code directly in the browser.
 - **Direct Access**: Permanent direct download links via `/d/:token`.
@@ -22,7 +23,7 @@ Fast, lightweight, and self-hosted file sharing service. Powers `drop.jaffcloud.
 ## 🛠️ Tech Stack
 
 - **Backend**: Node.js 20+ (Native `http`, `fs`, `crypto` modules)
-- **Frontend**: Vanilla JS & CSS (Inter font, dark mode)
+- **Frontend**: Vanilla JS & CSS (Inter font, grey/black dark mode)
 - **Database**: Atomic JSON-based storage (`db.json`)
 
 ---
@@ -47,6 +48,16 @@ npm start
 | `DROP_FILE_DIR` | Directory for stored files | `./storage/files` |
 | `DROP_PUBLIC_ORIGIN` | Public URL of the service | |
 | `DROP_UPLOAD_BASE_URL` | Direct upload origin (bypass Cloudflare) | |
+| `DROP_CORS_ORIGINS` | Extra origins that may call the API, comma separated. The page origin has to be listed here or in `DROP_PUBLIC_ORIGIN` when `DROP_UPLOAD_BASE_URL` is used | |
+| `DROP_UPLOAD_PARALLEL` | Parallel upload connections per visitor (1-16, at most 5 are used over HTTP/1.1) | `6` |
+| `DROP_PUBLIC_MAX_FILE` | Largest public upload, for example `20G` | unlimited |
+| `DROP_PUBLIC_QUOTA` | Total storage for public uploads, for example `200G` | unlimited |
+| `DROP_MIN_FREE` | Uploads are refused when less than this would stay free on the disk | `1G` |
+| `DROP_TRUSTED_PROXIES` | Proxy addresses besides localhost whose `X-Forwarded-*` headers are trusted, comma separated | |
+| `DROP_COOKIE_SECURE` | `1` or `0` to force the `Secure` cookie flag on or off | automatic |
+| `DROP_ADMIN_PASSWORD` | Admin password, only used on the very first start | generated |
+
+If the reverse proxy or `cloudflared` does not run on the same machine (for example in a Docker network), set `DROP_TRUSTED_PROXIES`. Otherwise all visitors share one rate limit.
 
 ---
 
@@ -90,9 +101,20 @@ drop.jaffcloud.uk {
 
 ## 🛡️ Security
 
-- **Admin Auth**: Password is generated on first run and stored in `data/admin-password.txt`.
+- **Admin Auth**: Password is generated on first run and stored in `data/admin-password.txt`. Change it in the dashboard under **Settings**, which also signs out all other devices.
+- **Forgotten Password**: Stop the service, run `node server.js --reset-password` and start it again. The new password is in `data/admin-password.txt`.
+- **Rate Limits**: Logins, share passwords and guessing share links are limited per visitor.
+- **Isolated Content**: Uploaded HTML, SVG and scripts are only shown as text or inside a sandbox and never run on the JaffDrop origin.
 - **Data Integrity**: SHA-256 metadata for every file.
-- **Hardened Headers**: `X-Content-Type-Options: nosniff` and timing-safe comparisons for auth.
+- **Hardened Headers**: Content Security Policy, `X-Content-Type-Options: nosniff`, cross-site request checks and timing-safe comparisons for auth.
+
+---
+
+## 🧪 Tests
+
+```bash
+npm test
+```
 
 ---
 Built with ❤️ by [Jaff](https://github.com/J4FF)
